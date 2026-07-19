@@ -1,0 +1,1171 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<title>稽古録 | 伏せて計測するタスクタイマー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+<script>
+  // CDNの読み込みに失敗した場合でもアプリ本体は動作を続けられるようにする
+  if (typeof tailwind !== 'undefined') {
+  tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ['-apple-system', 'BlinkMacSystemFont', '"Hiragino Sans"', '"Noto Sans JP"', 'sans-serif'],
+          serif: ['"Hiragino Mincho ProN"', '"Noto Serif JP"', 'serif'],
+          mono: ['ui-monospace', '"SF Mono"', '"Menlo"', 'monospace'],
+        },
+        colors: {
+          stage: '#16181D',
+          stage2: '#1D2027',
+          chalk: '#F5F2EA',
+          ink: '#23242B',
+          inkdim: '#6B6E7D',
+          mist: '#9497A6',
+          amber: '#E8A33D',
+          rec: '#E1473C',
+          done: '#5FAE6E',
+        },
+      },
+    },
+  };
+  }
+</script>
+<style>
+  html, body { background-color: #16181D; }
+  @keyframes cardFlipIn {
+    0%   { transform: perspective(900px) rotateX(-10deg) translateY(6px); opacity: 0.35; }
+    100% { transform: perspective(900px) rotateX(0deg) translateY(0); opacity: 1; }
+  }
+  .status-flip { animation: cardFlipIn 0.4s cubic-bezier(0.16, 1, 0.3, 1); transform-origin: top center; }
+  @media (prefers-reduced-motion: reduce) {
+    .status-flip { animation: none; }
+  }
+  .safe-top { padding-top: max(env(safe-area-inset-top), 1rem); }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+  input:focus, select:focus, button:focus-visible {
+    outline: 2px solid #E8A33D;
+    outline-offset: 2px;
+  }
+  ::selection { background-color: #E8A33D; color: #16181D; }
+  #template-chips::-webkit-scrollbar { display: none; }
+</style>
+</head>
+<body class="font-sans bg-stage text-chalk min-h-screen">
+
+  <div id="app" class="max-w-md mx-auto pb-28">
+
+    <!-- Header -->
+    <header class="safe-top px-5 pb-4 bg-stage2 border-b border-white/5 sticky top-0 z-10">
+      <div class="flex items-center gap-2.5">
+        <i class="fa-solid fa-stopwatch text-amber text-lg"></i>
+        <h1 class="font-serif text-xl tracking-wide text-chalk">稽古録</h1>
+      </div>
+      <p class="text-xs text-mist mt-1">スマホを伏せて、練習に集中。</p>
+    </header>
+
+    <!-- Main View: 今日の作業 -->
+    <main id="view-main" class="px-5 pt-5">
+
+      <p class="text-xs font-bold tracking-widest text-amber mb-2">NOW ・ 今</p>
+      <section id="status-card" class="bg-chalk text-ink rounded-3xl p-5 shadow-lg shadow-black/20 mb-8"></section>
+
+      <div class="flex items-center justify-between mb-2 gap-2">
+        <p class="text-xs font-bold tracking-widest text-mist truncate min-w-0">TODAY ・ 本日の記録</p>
+        <div class="flex items-center gap-2 shrink-0">
+          <div id="template-filter-wrap" class="hidden relative">
+            <select id="template-genre-filter" class="appearance-none bg-stage2 text-mist text-xs font-bold pl-2.5 pr-6 py-1.5 rounded-full border border-white/10 focus:outline-none focus:ring-2 focus:ring-amber max-w-[100px] truncate"></select>
+            <i class="fa-solid fa-chevron-down text-[9px] text-mist absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          </div>
+          <button id="btn-add-task" class="text-xs font-bold text-amber active:opacity-60 flex items-center gap-1 shrink-0">
+            <i class="fa-solid fa-plus"></i>タスク追加
+          </button>
+        </div>
+      </div>
+
+      <div id="template-chips-wrap" class="hidden mb-4">
+        <div id="template-chips" class="flex gap-2 overflow-x-auto pb-1 -mx-5 px-5" style="scrollbar-width:none;"></div>
+      </div>
+
+      <div id="task-list"></div>
+
+
+    </main>
+
+    <!-- Stats View: 実績 -->
+    <main id="view-stats" class="px-5 pt-5 hidden">
+
+      <div class="flex items-center justify-between mb-2">
+        <p class="text-xs font-bold tracking-widest text-mist">TOTAL ・ 総計</p>
+        <button id="btn-add-genre" class="text-xs font-bold text-amber active:opacity-60 flex items-center gap-1">
+          <i class="fa-solid fa-plus"></i>ジャンル追加
+        </button>
+      </div>
+      <div id="genre-stats-list"></div>
+
+    </main>
+
+  </div>
+
+  <!-- Bottom Nav -->
+  <nav id="bottom-nav" class="fixed bottom-0 inset-x-0 bg-stage2 border-t border-white/5 flex safe-bottom z-20">
+    <div class="max-w-md mx-auto w-full flex">
+      <button data-view="main" class="flex-1 flex flex-col items-center gap-1 py-3 text-amber">
+        <i class="fa-solid fa-list-check text-base"></i>
+        <span class="text-[11px] font-bold">今日の作業</span>
+      </button>
+      <button data-view="stats" class="flex-1 flex flex-col items-center gap-1 py-3 text-mist">
+        <i class="fa-solid fa-chart-column text-base"></i>
+        <span class="text-[11px] font-bold">実績</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Modal: タスク追加/編集 -->
+  <div id="modal-add-task" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+    <div class="absolute inset-0 bg-stage/80" data-close-modal="modal-add-task"></div>
+    <div class="relative bg-chalk text-ink w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-6 safe-bottom">
+      <div class="flex justify-between items-center mb-4">
+        <h3 id="task-modal-title" class="font-bold text-lg">タスクを追加</h3>
+        <button data-close-modal="modal-add-task" class="text-inkdim active:opacity-60">
+          <i class="fa-solid fa-xmark text-xl"></i>
+        </button>
+      </div>
+      <form id="form-add-task" class="space-y-4">
+        <div>
+          <label class="text-xs font-bold text-inkdim block mb-1.5">作業名称</label>
+          <input id="input-task-name" required maxlength="60"
+            class="w-full bg-white border border-ink/10 rounded-xl px-4 py-2.5 text-ink placeholder-inkdim/50 focus:outline-none focus:ring-2 focus:ring-amber"
+            placeholder="例：新曲の練習" />
+        </div>
+        <div>
+          <label class="text-xs font-bold text-inkdim block mb-1.5">ジャンル</label>
+          <select id="select-task-genre" required
+            class="w-full bg-white border border-ink/10 rounded-xl px-4 py-2.5 text-ink focus:outline-none focus:ring-2 focus:ring-amber"></select>
+        </div>
+        <div>
+          <label class="text-xs font-bold text-inkdim block mb-1.5">目標時間（分・任意）</label>
+          <input id="input-task-target" type="number" min="0" step="1" inputmode="numeric"
+            class="w-full bg-white border border-ink/10 rounded-xl px-4 py-2.5 text-ink placeholder-inkdim/50 focus:outline-none focus:ring-2 focus:ring-amber"
+            placeholder="例：30" />
+        </div>
+        <button type="submit" id="task-modal-submit" class="w-full bg-amber text-stage rounded-xl py-3 font-bold active:opacity-80">追加する</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: ジャンル追加/編集 -->
+  <div id="modal-add-genre" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+    <div class="absolute inset-0 bg-stage/80" data-close-modal="modal-add-genre"></div>
+    <div class="relative bg-chalk text-ink w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-6 safe-bottom">
+      <div class="flex justify-between items-center mb-4">
+        <h3 id="genre-modal-title" class="font-bold text-lg">ジャンルを追加</h3>
+        <button data-close-modal="modal-add-genre" class="text-inkdim active:opacity-60">
+          <i class="fa-solid fa-xmark text-xl"></i>
+        </button>
+      </div>
+      <form id="form-add-genre" class="space-y-4">
+        <div>
+          <label class="text-xs font-bold text-inkdim block mb-1.5">ジャンル名</label>
+          <input id="input-genre-name" required maxlength="30"
+            class="w-full bg-white border border-ink/10 rounded-xl px-4 py-2.5 text-ink placeholder-inkdim/50 focus:outline-none focus:ring-2 focus:ring-amber"
+            placeholder="例：ボイストレーニング" />
+        </div>
+        <button type="submit" id="genre-modal-submit" class="w-full bg-amber text-stage rounded-xl py-3 font-bold active:opacity-80">追加する</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: アクションシート（編集・完了・削除） -->
+  <div id="modal-actions" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+    <div class="absolute inset-0 bg-stage/80" data-close-modal="modal-actions"></div>
+    <div class="relative bg-chalk text-ink w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-3 pt-4 safe-bottom">
+      <p id="action-sheet-title" class="text-xs font-bold text-inkdim px-3 pb-2 truncate"></p>
+      <div id="action-sheet-options" class="divide-y divide-ink/5 border-t border-ink/5"></div>
+      <button data-close-modal="modal-actions" class="w-full text-center py-3.5 mt-3 font-bold text-inkdim bg-ink/5 rounded-xl active:bg-ink/10">キャンセル</button>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 bg-stage2 text-chalk text-sm px-4 py-2.5 rounded-full shadow-xl border border-white/10 z-50 max-w-[85vw] text-center"></div>
+
+<script>
+/* ============================================================
+   ストレージキー & データアクセス層
+   将来 Firebase 等に移行する場合は、この DataStore の中身だけを
+   非同期API呼び出しに差し替え、呼び出し側で await を付ければ良い。
+   ============================================================ */
+const K = {
+  GENRES: 'ttimer_genres',
+  TASKS: 'ttimer_tasks',
+  ACTIVE_SESSION: 'ttimer_activeSession',
+  LAST_ACCESS_DATE: 'ttimer_lastAccessDate',
+  TASK_TEMPLATES: 'ttimer_taskTemplates',
+  TEMPLATE_FILTER_GENRE: 'ttimer_templateFilterGenre',
+};
+
+const DataStore = {
+  getGenres() {
+    const raw = localStorage.getItem(K.GENRES);
+    return raw ? JSON.parse(raw) : [];
+  },
+  saveGenres(genres) {
+    localStorage.setItem(K.GENRES, JSON.stringify(genres));
+  },
+  getTasks() {
+    const raw = localStorage.getItem(K.TASKS);
+    return raw ? JSON.parse(raw) : [];
+  },
+  saveTasks(tasks) {
+    localStorage.setItem(K.TASKS, JSON.stringify(tasks));
+  },
+  getActiveSession() {
+    const raw = localStorage.getItem(K.ACTIVE_SESSION);
+    return raw ? JSON.parse(raw) : null;
+  },
+  saveActiveSession(session) {
+    localStorage.setItem(K.ACTIVE_SESSION, JSON.stringify(session));
+  },
+  clearActiveSession() {
+    localStorage.removeItem(K.ACTIVE_SESSION);
+  },
+  getLastAccessDate() {
+    return localStorage.getItem(K.LAST_ACCESS_DATE);
+  },
+  setLastAccessDate(dateStr) {
+    localStorage.setItem(K.LAST_ACCESS_DATE, dateStr);
+  },
+  getTaskTemplates() {
+    const raw = localStorage.getItem(K.TASK_TEMPLATES);
+    return raw ? JSON.parse(raw) : [];
+  },
+  saveTaskTemplates(templates) {
+    localStorage.setItem(K.TASK_TEMPLATES, JSON.stringify(templates));
+  },
+  upsertTaskTemplate(name, genreId, targetTime) {
+    let templates = this.getTaskTemplates().filter(t => t.name !== name);
+    templates.unshift({ name, genreId, targetTime });
+    if (templates.length > 20) templates = templates.slice(0, 20);
+    this.saveTaskTemplates(templates);
+  },
+  removeTaskTemplate(name) {
+    const templates = this.getTaskTemplates().filter(t => t.name !== name);
+    this.saveTaskTemplates(templates);
+  },
+  getTemplateFilterGenreId() {
+    return localStorage.getItem(K.TEMPLATE_FILTER_GENRE) || 'all';
+  },
+  setTemplateFilterGenreId(genreId) {
+    localStorage.setItem(K.TEMPLATE_FILTER_GENRE, genreId);
+  },
+};
+
+function seedInitialDataIfNeeded() {
+  // 初回起動時のみ、仕様書内の例をジャンルとして仮登録しておく
+  if (localStorage.getItem(K.GENRES) === null) {
+    DataStore.saveGenres([
+      { id: 'genre_default_live', name: 'ライブ準備', totalTime: 0 },
+      { id: 'genre_default_dance', name: 'ダンス', totalTime: 0 },
+    ]);
+  }
+}
+
+/* ============================================================
+   状態（メモリ上）
+   ============================================================ */
+let genres = [];
+let tasks = [];
+let activeSession = null;
+
+let orientationGrantedThisSession = false;
+let orientationListenerActive = false;
+let lastOrientationState = null;      // 'up' | 'down' | null
+let pendingOrientationState = null;
+let pendingOrientationTimer = null;
+
+let displayTimerInterval = null;
+let lastStatusKey = null;
+
+let editingTaskId = null;
+let editingGenreId = null;
+let actionSheetContext = null; // { type: 'task' | 'genre', id: string }
+let templateFilterGenreId = 'all';
+
+let audioCtx = null;
+
+/* ============================================================
+   ユーティリティ
+   ============================================================ */
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str == null ? '' : String(str);
+  return div.innerHTML;
+}
+
+function formatHMS(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
+function formatHM(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h}時間${m}分`;
+  return `${m}分`;
+}
+
+function getTodayDateString() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function showToast(message) {
+  const toast = document.getElementById('toast');
+  toast.textContent = message;
+  toast.classList.remove('hidden');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => {
+    toast.classList.add('hidden');
+  }, 2600);
+}
+
+/* ============================================================
+   日またぎリセット
+   ============================================================ */
+function checkDayCrossing() {
+  const today = getTodayDateString();
+  const lastDate = DataStore.getLastAccessDate();
+  if (lastDate === today) return;
+
+  if (lastDate !== null) {
+    const session = DataStore.getActiveSession();
+    if (session) {
+      const task = tasks.find(t => t.id === session.taskId);
+      if (task) {
+        const elapsedMs = Date.now() - session.startTime;
+        task.elapsedTime += Math.max(0, Math.round(elapsedMs / 1000));
+      }
+      DataStore.clearActiveSession();
+      activeSession = null;
+    }
+    tasks.forEach(task => {
+      const genre = genres.find(g => g.id === task.genreId);
+      if (genre) genre.totalTime += task.elapsedTime;
+    });
+    DataStore.saveGenres(genres);
+
+    tasks = [];
+    DataStore.saveTasks(tasks);
+  }
+  DataStore.setLastAccessDate(today);
+}
+
+/* ============================================================
+   iOS センサー権限 & 伏せる/表にする 検知
+   ============================================================ */
+function needsPermissionAPI() {
+  return typeof DeviceOrientationEvent !== 'undefined' &&
+         typeof DeviceOrientationEvent.requestPermission === 'function';
+}
+
+async function requestOrientationPermission() {
+  if (!needsPermissionAPI()) {
+    startOrientationListener();
+    return true;
+  }
+  try {
+    const result = await DeviceOrientationEvent.requestPermission();
+    if (result === 'granted') {
+      startOrientationListener();
+      return true;
+    }
+    showToast('センサーの利用が許可されませんでした。設定からモーションセンサーへのアクセスを許可してください。');
+    return false;
+  } catch (err) {
+    console.error('Orientation permission error:', err);
+    showToast('センサー許可の取得に失敗しました。');
+    return false;
+  }
+}
+
+const FACE_DOWN_THRESHOLD = 150;
+const FACE_UP_THRESHOLD = 30;
+const STABLE_DELAY_MS = 400;
+
+function classifyOrientation(beta, gamma) {
+  if (beta === null || gamma === null) return null;
+  if (Math.abs(beta) > FACE_DOWN_THRESHOLD) return 'down';
+  if (Math.abs(beta) < FACE_UP_THRESHOLD && Math.abs(gamma) < FACE_UP_THRESHOLD) return 'up';
+  return null;
+}
+
+function handleOrientationEvent(event) {
+  const state = classifyOrientation(event.beta, event.gamma);
+  if (state === null) return;
+
+  if (state === lastOrientationState) {
+    clearTimeout(pendingOrientationTimer);
+    pendingOrientationState = null;
+    return;
+  }
+
+  if (state !== pendingOrientationState) {
+    pendingOrientationState = state;
+    clearTimeout(pendingOrientationTimer);
+    pendingOrientationTimer = setTimeout(() => {
+      lastOrientationState = pendingOrientationState;
+      pendingOrientationState = null;
+      if (lastOrientationState === 'down') {
+        onFlipDown();
+      } else {
+        onFlipUp();
+      }
+    }, STABLE_DELAY_MS);
+  }
+}
+
+function startOrientationListener() {
+  if (orientationListenerActive) return;
+  orientationListenerActive = true;
+  orientationGrantedThisSession = true;
+  window.addEventListener('deviceorientation', handleOrientationEvent);
+}
+
+/* ============================================================
+   バイブレーション & サウンド通知
+   iOS Safari は navigator.vibrate() 未対応のため(2026年1月時点)、
+   Web Audio APIで生成する短い電子音を実質的な代替手段として併用する。
+   AudioContextはユーザー操作なしに開始できないため、初回タップで解錠する。
+   ============================================================ */
+function ensureAudioContext() {
+  if (audioCtx) {
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    return;
+  }
+  const Ctor = window.AudioContext || window.webkitAudioContext;
+  if (!Ctor) return;
+  try {
+    audioCtx = new Ctor();
+  } catch (e) {
+    audioCtx = null;
+  }
+}
+
+function playTone(freq, durationMs) {
+  if (!audioCtx) return;
+  try {
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    const now = audioCtx.currentTime;
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.16, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + durationMs / 1000);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + durationMs / 1000 + 0.02);
+  } catch (e) {
+    console.error('Tone playback error:', e);
+  }
+}
+
+function notifyStart() {
+  if (navigator.vibrate) navigator.vibrate(80);
+  playTone(880, 130);
+}
+
+function notifyStop() {
+  if (navigator.vibrate) navigator.vibrate([50, 60, 50]);
+  playTone(440, 160);
+}
+
+/* ============================================================
+   差分計算方式によるタイマー
+   ============================================================ */
+function onFlipDown() {
+  const currentActiveTask = tasks.find(t => t.status === 'active');
+  if (!currentActiveTask) return;
+  if (DataStore.getActiveSession()) return;
+
+  const session = { taskId: currentActiveTask.id, startTime: Date.now() };
+  DataStore.saveActiveSession(session);
+  activeSession = session;
+  notifyStart();
+  startDisplayTimer();
+  renderStatusCard();
+}
+
+function onFlipUp() {
+  const session = DataStore.getActiveSession();
+  if (!session) return;
+
+  const task = tasks.find(t => t.id === session.taskId);
+  if (task) {
+    const elapsedMs = Date.now() - session.startTime;
+    task.elapsedTime += Math.max(0, Math.round(elapsedMs / 1000));
+    DataStore.saveTasks(tasks);
+  }
+  DataStore.clearActiveSession();
+  activeSession = null;
+  notifyStop();
+  stopDisplayTimer();
+  renderStatusCard();
+  renderTaskList();
+}
+
+function startDisplayTimer() {
+  if (displayTimerInterval) return;
+  updateLiveTimerDisplay();
+  displayTimerInterval = setInterval(updateLiveTimerDisplay, 1000);
+}
+
+function stopDisplayTimer() {
+  if (displayTimerInterval) {
+    clearInterval(displayTimerInterval);
+    displayTimerInterval = null;
+  }
+}
+
+function updateLiveTimerDisplay() {
+  if (!activeSession) return;
+  const task = tasks.find(t => t.id === activeSession.taskId);
+  if (!task) return;
+  const liveSeconds = task.elapsedTime + Math.floor((Date.now() - activeSession.startTime) / 1000);
+  const el = document.getElementById('live-timer-display');
+  if (el) el.textContent = formatHMS(liveSeconds);
+}
+
+/* ============================================================
+   タスク選択 / カウントストップ / 完了・未完了 / 削除
+   ============================================================ */
+function selectTask(taskId) {
+  const task = tasks.find(t => t.id === taskId);
+  if (!task || task.status === 'completed' || task.status === 'active') return;
+
+  const currentActive = tasks.find(t => t.status === 'active');
+  if (currentActive) {
+    if (activeSession && activeSession.taskId === currentActive.id) {
+      const elapsedMs = Date.now() - activeSession.startTime;
+      currentActive.elapsedTime += Math.max(0, Math.round(elapsedMs / 1000));
+      DataStore.clearActiveSession();
+      activeSession = null;
+      notifyStop();
+      stopDisplayTimer();
+    }
+    currentActive.status = currentActive.elapsedTime > 0 ? 'paused' : 'idle';
+  }
+
+  task.status = 'active';
+  DataStore.saveTasks(tasks);
+  renderAll();
+}
+
+// 「カウントストップ」：計測モードから外れるだけで、完了にはしない。再選択可能。
+function stopCounting(taskId) {
+  const task = tasks.find(t => t.id === taskId);
+  if (!task) return;
+
+  if (activeSession && activeSession.taskId === taskId) {
+    const elapsedMs = Date.now() - activeSession.startTime;
+    task.elapsedTime += Math.max(0, Math.round(elapsedMs / 1000));
+    DataStore.clearActiveSession();
+    activeSession = null;
+    notifyStop();
+    stopDisplayTimer();
+  }
+  task.status = task.elapsedTime > 0 ? 'paused' : 'idle';
+  DataStore.saveTasks(tasks);
+  showToast('計測を停止しました');
+  renderAll();
+}
+
+function markTaskCompleted(taskId) {
+  const task = tasks.find(t => t.id === taskId);
+  if (!task) return;
+  if (activeSession && activeSession.taskId === taskId) {
+    const elapsedMs = Date.now() - activeSession.startTime;
+    task.elapsedTime += Math.max(0, Math.round(elapsedMs / 1000));
+    DataStore.clearActiveSession();
+    activeSession = null;
+    notifyStop();
+    stopDisplayTimer();
+  }
+  task.status = 'completed';
+  DataStore.saveTasks(tasks);
+  showToast(`「${task.name}」を完了にしました`);
+  renderAll();
+}
+
+function markTaskIncomplete(taskId) {
+  const task = tasks.find(t => t.id === taskId);
+  if (!task) return;
+  task.status = task.elapsedTime > 0 ? 'paused' : 'idle';
+  DataStore.saveTasks(tasks);
+  renderAll();
+}
+
+function deleteTaskWithConfirm(taskId) {
+  const task = tasks.find(t => t.id === taskId);
+  if (!task) return;
+  if (!confirm(`「${task.name}」を削除しますか？`)) return;
+
+  if (activeSession && activeSession.taskId === taskId) {
+    DataStore.clearActiveSession();
+    activeSession = null;
+    stopDisplayTimer();
+  }
+  tasks = tasks.filter(t => t.id !== taskId);
+  DataStore.saveTasks(tasks);
+  renderAll();
+}
+
+function deleteGenreWithConfirm(genreId) {
+  const genre = genres.find(g => g.id === genreId);
+  if (!genre) return;
+  const hasTasks = tasks.some(t => t.genreId === genreId);
+  const msg = hasTasks
+    ? `「${genre.name}」を削除しますか？関連するタスクは「未分類」として表示されます。`
+    : `「${genre.name}」を削除しますか？`;
+  if (!confirm(msg)) return;
+
+  genres = genres.filter(g => g.id !== genreId);
+  DataStore.saveGenres(genres);
+  renderAll();
+}
+
+/* ============================================================
+   描画
+   ============================================================ */
+function renderAll() {
+  renderStatusCard();
+  renderTaskList();
+  renderGenreStats();
+  renderTemplateChips();
+}
+
+function renderStatusCard() {
+  const activeTask = tasks.find(t => t.status === 'active');
+
+  if (!activeTask) {
+    setStatusCardHTML(`
+      <div class="text-center py-8">
+        <i class="fa-solid fa-hand-pointer text-3xl text-ink/20 mb-3"></i>
+        <p class="text-inkdim text-sm font-medium">下のリストからタスクを選んでください</p>
+      </div>`, 'none');
+    return;
+  }
+
+  const genre = genres.find(g => g.id === activeTask.genreId);
+  const isMeasuring = !!(activeSession && activeSession.taskId === activeTask.id);
+  const permissionNeeded = needsPermissionAPI() && !orientationGrantedThisSession;
+  // 計測中であるという事実は、センサー許可の再確認要否より優先して表示する
+  // （リロードでActiveSessionは復元できても許可フラグはセッションごとにリセットされるため、
+  //   両方が真になるケースがあり得る）
+  const statusKey = isMeasuring ? 'measuring' : permissionNeeded ? 'permission' : 'waiting';
+
+  let bodyHTML;
+  if (isMeasuring) {
+    bodyHTML = `
+      <div class="text-center py-2">
+        <div class="inline-flex items-center gap-2 text-rec font-bold mb-2 text-xs tracking-widest">
+          <span class="relative flex h-2.5 w-2.5">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rec opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-rec"></span>
+          </span>REC ・ 計測中
+        </div>
+        <div id="live-timer-display" class="text-5xl font-mono font-bold text-ink tabular-nums">00:00:00</div>
+        ${permissionNeeded ? `
+          <button id="btn-request-permission" class="mt-3 text-xs font-bold text-amber active:opacity-70 flex items-center gap-1.5 mx-auto">
+            <i class="fa-solid fa-satellite-dish"></i>タップしてセンサーを再開（伏せ/表の検知に必要）
+          </button>` : ''}
+      </div>`;
+  } else if (permissionNeeded) {
+    bodyHTML = `
+      <button id="btn-request-permission" class="w-full bg-amber text-stage rounded-2xl py-3.5 font-bold flex items-center justify-center gap-2 active:opacity-80">
+        <i class="fa-solid fa-satellite-dish"></i>センサーを許可して開始
+      </button>
+      <p class="text-center text-xs text-inkdim mt-2">端末を伏せて時間を計測するために必要です</p>`;
+  } else {
+    bodyHTML = `
+      <div class="text-center py-2">
+        <i class="fa-solid fa-mobile-screen text-3xl text-amber mb-2 animate-bounce"></i>
+        <p class="text-amber font-bold text-sm">スマホを伏せると計測開始</p>
+        <div class="text-2xl font-mono text-inkdim mt-1 tabular-nums">${formatHMS(activeTask.elapsedTime)}</div>
+      </div>`;
+  }
+
+  setStatusCardHTML(`
+    <div class="flex justify-between items-start mb-3">
+      <div class="min-w-0">
+        <p class="text-xs font-bold text-amber truncate">${genre ? escapeHtml(genre.name) : '未分類'}</p>
+        <h3 class="font-bold text-lg text-ink truncate">${escapeHtml(activeTask.name)}</h3>
+      </div>
+      <button id="btn-stop-counting" data-task-id="${activeTask.id}" class="text-xs bg-ink/5 active:bg-ink/10 text-inkdim rounded-lg px-3 py-2 font-bold shrink-0 ml-2 flex items-center gap-1.5">
+        <i class="fa-solid fa-stop"></i>カウントストップ
+      </button>
+    </div>
+    ${bodyHTML}
+  `, statusKey);
+
+  if (isMeasuring) updateLiveTimerDisplay();
+}
+
+function setStatusCardHTML(html, statusKey) {
+  const card = document.getElementById('status-card');
+  card.innerHTML = html;
+  if (statusKey !== lastStatusKey) {
+    card.classList.remove('status-flip');
+    void card.offsetWidth;
+    card.classList.add('status-flip');
+    lastStatusKey = statusKey;
+  }
+}
+
+function renderTaskList() {
+  const container = document.getElementById('task-list');
+  if (tasks.length === 0) {
+    container.innerHTML = `<p class="text-center text-mist text-sm py-8">まだタスクがありません。「＋タスク追加」から始めましょう。</p>`;
+    return;
+  }
+
+  const order = { active: 0, paused: 1, idle: 1, completed: 2 };
+  const sorted = [...tasks].sort((a, b) => (order[a.status] ?? 1) - (order[b.status] ?? 1));
+
+  container.innerHTML = sorted.map(task => {
+    const genre = genres.find(g => g.id === task.genreId);
+    const hasTarget = task.targetTime > 0;
+    const progress = hasTarget ? Math.min(100, Math.round((task.elapsedTime / task.targetTime) * 100)) : null;
+    const isActive = task.status === 'active';
+    const isCompleted = task.status === 'completed';
+
+    return `
+      <div data-task-id="${task.id}" class="relative bg-chalk text-ink rounded-2xl p-4 mb-3 ${isCompleted ? 'opacity-50' : 'active:opacity-80 cursor-pointer'} ${isActive ? 'ring-2 ring-amber' : ''}">
+        <button data-open-actions="${task.id}" class="absolute top-2.5 right-2.5 w-8 h-8 flex items-center justify-center rounded-full text-inkdim/50 active:bg-ink/10">
+          <i class="fa-solid fa-ellipsis"></i>
+        </button>
+        <div class="flex justify-between items-center mb-1 pr-9">
+          <span class="text-xs font-bold text-amber truncate">${genre ? escapeHtml(genre.name) : '未分類'}</span>
+          ${isCompleted ? '<span class="text-xs text-done font-bold shrink-0 ml-2"><i class="fa-solid fa-circle-check mr-1"></i>完了</span>' : ''}
+        </div>
+        <p class="font-bold mb-2 truncate pr-9">${escapeHtml(task.name)}</p>
+        <div class="flex justify-between text-xs text-inkdim mb-1">
+          <span>${formatHM(task.elapsedTime)}${hasTarget ? ' / ' + formatHM(task.targetTime) : ' ・ 目標なし'}</span>
+          ${progress !== null ? `<span>${progress}%</span>` : ''}
+        </div>
+        ${progress !== null ? `
+          <div class="w-full bg-ink/10 rounded-full h-2 overflow-hidden">
+            <div class="bg-amber h-2 rounded-full transition-all" style="width:${progress}%"></div>
+          </div>` : ''}
+      </div>`;
+  }).join('');
+}
+
+function renderGenreStats() {
+  const container = document.getElementById('genre-stats-list');
+  if (genres.length === 0) {
+    container.innerHTML = `<p class="text-center text-mist text-sm py-8">ジャンルがありません。「＋ジャンル追加」から始めましょう。</p>`;
+    return;
+  }
+
+  container.innerHTML = genres.map(genre => {
+    const todayForGenre = tasks
+      .filter(t => t.genreId === genre.id)
+      .reduce((sum, t) => sum + t.elapsedTime, 0);
+    const liveTotal = genre.totalTime + todayForGenre;
+
+    return `
+      <div class="bg-chalk text-ink rounded-2xl p-4 mb-3 flex items-center justify-between">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-full bg-amber/15 text-amber flex items-center justify-center shrink-0">
+            <i class="fa-solid fa-book-open text-sm"></i>
+          </div>
+          <span class="font-bold truncate">${escapeHtml(genre.name)}</span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0 ml-2">
+          <span class="font-mono font-bold text-inkdim">${formatHM(liveTotal)}</span>
+          <button data-open-actions-genre="${genre.id}" class="w-8 h-8 flex items-center justify-center rounded-full text-inkdim/50 active:bg-ink/10">
+            <i class="fa-solid fa-ellipsis"></i>
+          </button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderTemplateChips() {
+  const chipsWrap = document.getElementById('template-chips-wrap');
+  const filterWrap = document.getElementById('template-filter-wrap');
+  const container = document.getElementById('template-chips');
+  const allTemplates = DataStore.getTaskTemplates();
+
+  if (allTemplates.length === 0) {
+    chipsWrap.classList.add('hidden');
+    filterWrap.classList.add('hidden');
+    container.innerHTML = '';
+    return;
+  }
+
+  filterWrap.classList.remove('hidden');
+  updateTemplateFilterOptions();
+
+  const templates = templateFilterGenreId === 'all'
+    ? allTemplates
+    : allTemplates.filter(t => t.genreId === templateFilterGenreId);
+
+  chipsWrap.classList.remove('hidden');
+  if (templates.length === 0) {
+    container.innerHTML = `<p class="text-xs text-mist py-1.5">このジャンルのテンプレートはまだありません</p>`;
+    return;
+  }
+
+  container.innerHTML = templates.map(t => `
+    <button data-template-name="${escapeHtml(t.name)}" class="shrink-0 flex items-center gap-1.5 bg-chalk text-ink text-xs font-bold pl-3 pr-1.5 py-1.5 rounded-full active:opacity-70">
+      <i class="fa-solid fa-clock-rotate-left text-amber text-[11px]"></i>
+      <span class="truncate max-w-[110px]">${escapeHtml(t.name)}</span>
+      <span data-remove-template="${escapeHtml(t.name)}" style="display:inline-flex;min-width:20px;min-height:20px;align-items:center;justify-content:center;" class="w-5 h-5 rounded-full text-inkdim/50 active:bg-ink/10">
+        <i class="fa-solid fa-xmark text-[10px]"></i>
+      </span>
+    </button>
+  `).join('');
+}
+
+function updateTemplateFilterOptions() {
+  const select = document.getElementById('template-genre-filter');
+  if (!select) return;
+  const optionsHTML = ['<option value="all">すべて</option>']
+    .concat(genres.map(g => `<option value="${g.id}">${escapeHtml(g.name)}</option>`));
+  select.innerHTML = optionsHTML.join('');
+
+  // 選択中のジャンルが削除済みなら「すべて」に戻す
+  if (templateFilterGenreId !== 'all' && !genres.some(g => g.id === templateFilterGenreId)) {
+    templateFilterGenreId = 'all';
+    DataStore.setTemplateFilterGenreId(templateFilterGenreId);
+  }
+  select.value = templateFilterGenreId;
+}
+
+function updateGenreDropdownOptions() {
+  const select = document.getElementById('select-task-genre');
+  select.innerHTML = genres.map(g => `<option value="${g.id}">${escapeHtml(g.name)}</option>`).join('');
+}
+
+/* ============================================================
+   アクションシート（編集・完了切替・削除）
+   ============================================================ */
+function renderActionRow(item) {
+  return `
+    <button data-action="${item.action}" class="w-full flex items-center gap-3 px-3 py-3.5 text-left active:bg-ink/5 ${item.danger ? 'text-rec' : 'text-ink'}">
+      <i class="fa-solid ${item.icon} w-4 text-center"></i>
+      <span class="font-bold text-sm">${item.label}</span>
+    </button>`;
+}
+
+function openActionSheet(type, id) {
+  actionSheetContext = { type, id };
+  const title = document.getElementById('action-sheet-title');
+  const options = document.getElementById('action-sheet-options');
+
+  if (type === 'task') {
+    const task = tasks.find(t => t.id === id);
+    if (!task) return;
+    title.textContent = task.name;
+    const items = [{ label: '編集', icon: 'fa-pen', action: 'edit' }];
+    if (task.status === 'completed') {
+      items.push({ label: '完了を取り消す', icon: 'fa-rotate-left', action: 'uncomplete' });
+    } else {
+      items.push({ label: '完了にする', icon: 'fa-circle-check', action: 'complete' });
+    }
+    items.push({ label: '削除', icon: 'fa-trash', action: 'delete', danger: true });
+    options.innerHTML = items.map(renderActionRow).join('');
+  } else {
+    const genre = genres.find(g => g.id === id);
+    if (!genre) return;
+    title.textContent = genre.name;
+    const items = [
+      { label: '編集', icon: 'fa-pen', action: 'edit' },
+      { label: '削除', icon: 'fa-trash', action: 'delete', danger: true },
+    ];
+    options.innerHTML = items.map(renderActionRow).join('');
+  }
+
+  document.getElementById('modal-actions').classList.remove('hidden');
+}
+
+/* ============================================================
+   モーダル（追加/編集の開閉）
+   ============================================================ */
+function openAddTaskModal() {
+  editingTaskId = null;
+  document.getElementById('task-modal-title').textContent = 'タスクを追加';
+  document.getElementById('task-modal-submit').textContent = '追加する';
+  document.getElementById('form-add-task').reset();
+  updateGenreDropdownOptions();
+  document.getElementById('modal-add-task').classList.remove('hidden');
+}
+
+function openEditTaskModal(id) {
+  const task = tasks.find(t => t.id === id);
+  if (!task) return;
+  editingTaskId = id;
+  document.getElementById('task-modal-title').textContent = 'タスクを編集';
+  document.getElementById('task-modal-submit').textContent = '保存する';
+  updateGenreDropdownOptions();
+  document.getElementById('input-task-name').value = task.name;
+  document.getElementById('select-task-genre').value = task.genreId;
+  document.getElementById('input-task-target').value = task.targetTime > 0 ? Math.round(task.targetTime / 60) : '';
+  document.getElementById('modal-add-task').classList.remove('hidden');
+}
+
+function openAddGenreModal() {
+  editingGenreId = null;
+  document.getElementById('genre-modal-title').textContent = 'ジャンルを追加';
+  document.getElementById('genre-modal-submit').textContent = '追加する';
+  document.getElementById('form-add-genre').reset();
+  document.getElementById('modal-add-genre').classList.remove('hidden');
+}
+
+function openEditGenreModal(id) {
+  const genre = genres.find(g => g.id === id);
+  if (!genre) return;
+  editingGenreId = id;
+  document.getElementById('genre-modal-title').textContent = 'ジャンルを編集';
+  document.getElementById('genre-modal-submit').textContent = '保存する';
+  document.getElementById('input-genre-name').value = genre.name;
+  document.getElementById('modal-add-genre').classList.remove('hidden');
+}
+
+/* ============================================================
+   画面切り替え
+   ============================================================ */
+function switchView(view) {
+  document.getElementById('view-main').classList.toggle('hidden', view !== 'main');
+  document.getElementById('view-stats').classList.toggle('hidden', view !== 'stats');
+  document.querySelectorAll('#bottom-nav [data-view]').forEach(btn => {
+    const active = btn.dataset.view === view;
+    btn.classList.toggle('text-amber', active);
+    btn.classList.toggle('text-mist', !active);
+  });
+  if (view === 'stats') renderGenreStats();
+}
+
+/* ============================================================
+   イベント設定
+   ============================================================ */
+function setupEventListeners() {
+  document.querySelectorAll('#bottom-nav [data-view]').forEach(btn => {
+    btn.addEventListener('click', () => switchView(btn.dataset.view));
+  });
+
+  document.getElementById('task-list').addEventListener('click', (e) => {
+    const actionsBtn = e.target.closest('[data-open-actions]');
+    if (actionsBtn) {
+      openActionSheet('task', actionsBtn.dataset.openActions);
+      return;
+    }
+    const card = e.target.closest('[data-task-id]');
+    if (card) selectTask(card.dataset.taskId);
+  });
+
+  document.getElementById('genre-stats-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-open-actions-genre]');
+    if (btn) openActionSheet('genre', btn.dataset.openActionsGenre);
+  });
+
+  document.getElementById('template-genre-filter').addEventListener('change', (e) => {
+    templateFilterGenreId = e.target.value;
+    DataStore.setTemplateFilterGenreId(templateFilterGenreId);
+    renderTemplateChips();
+  });
+
+  document.getElementById('template-chips').addEventListener('click', (e) => {
+    const removeBtn = e.target.closest('[data-remove-template]');
+    if (removeBtn) {
+      DataStore.removeTaskTemplate(removeBtn.dataset.removeTemplate);
+      renderTemplateChips();
+      return;
+    }
+    const chip = e.target.closest('[data-template-name]');
+    if (chip) addTaskFromTemplateName(chip.dataset.templateName);
+  });
+
+  document.getElementById('status-card').addEventListener('click', async (e) => {
+    const stopBtn = e.target.closest('#btn-stop-counting');
+    const permBtn = e.target.closest('#btn-request-permission');
+    if (stopBtn) {
+      stopCounting(stopBtn.dataset.taskId);
+    } else if (permBtn) {
+      ensureAudioContext();
+      await requestOrientationPermission();
+      renderStatusCard();
+    }
+  });
+
+  document.getElementById('action-sheet-options').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn || !actionSheetContext) return;
+    const { type, id } = actionSheetContext;
+    const action = btn.dataset.action;
+    document.getElementById('modal-actions').classList.add('hidden');
+
+    if (type === 'task') {
+      if (action === 'edit') openEditTaskModal(id);
+      else if (action === 'complete') markTaskCompleted(id);
+      else if (action === 'uncomplete') markTaskIncomplete(id);
+      else if (action === 'delete') deleteTaskWithConfirm(id);
+    } else if (type === 'genre') {
+      if (action === 'edit') openEditGenreModal(id);
+      else if (action === 'delete') deleteGenreWithConfirm(id);
+    }
+  });
+
+  document.getElementById('btn-add-task').addEventListener('click', () => {
+    if (genres.length === 0) {
+      showToast('先にジャンルを追加してください');
+      return;
+    }
+    openAddTaskModal();
+  });
+
+  document.getElementById('btn-add-genre').addEventListener('click', openAddGenreModal);
+
+  document.addEventListener('click', (e) => {
+    const closer = e.target.closest('[data-close-modal]');
+    if (closer) document.getElementById(closer.dataset.closeModal).classList.add('hidden');
+  });
+
+  document.getElementById('form-add-task').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = document.getElementById('input-task-name').value.trim();
+    const genreId = document.getElementById('select-task-genre').value;
+    const targetMin = parseFloat(document.getElementById('input-task-target').value) || 0;
+    if (!name || !genreId) return;
+    const targetTime = Math.round(targetMin * 60);
+
+    if (editingTaskId) {
+      const task = tasks.find(t => t.id === editingTaskId);
+      if (task) {
+        task.name = name;
+        task.genreId = genreId;
+        task.targetTime = targetTime;
+        DataStore.saveTasks(tasks);
+      }
+    } else {
+      tasks.push({
+        id: 'task_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        genreId, name, targetTime,
+        elapsedTime: 0,
+        status: 'idle',
+      });
+      DataStore.saveTasks(tasks);
+    }
+    DataStore.upsertTaskTemplate(name, genreId, targetTime);
+
+    document.getElementById('modal-add-task').classList.add('hidden');
+    e.target.reset();
+    editingTaskId = null;
+    renderAll();
+  });
+
+  document.getElementById('form-add-genre').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = document.getElementById('input-genre-name').value.trim();
+    if (!name) return;
+
+    if (editingGenreId) {
+      const genre = genres.find(g => g.id === editingGenreId);
+      if (genre) {
+        genre.name = name;
+        DataStore.saveGenres(genres);
+      }
+    } else {
+      genres.push({
+        id: 'genre_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        name,
+        totalTime: 0,
+      });
+      DataStore.saveGenres(genres);
+    }
+
+    document.getElementById('modal-add-genre').classList.add('hidden');
+    e.target.reset();
+    editingGenreId = null;
+    renderAll();
+  });
+}
+
+function addTaskFromTemplateName(name) {
+  const template = DataStore.getTaskTemplates().find(t => t.name === name);
+  if (!template) return;
+  const genreExists = genres.some(g => g.id === template.genreId);
+  if (!genreExists) {
+    showToast('このテンプレートのジャンルが見つかりません。追加画面から選び直してください。');
+    return;
+  }
+  tasks.push({
+    id: 'task_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+    genreId: template.genreId,
+    name: template.name,
+    targetTime: template.targetTime,
+    elapsedTime: 0,
+    status: 'idle',
+  });
+  DataStore.saveTasks(tasks);
+  DataStore.upsertTaskTemplate(template.name, template.genreId, template.targetTime);
+  showToast(`「${template.name}」を追加しました`);
+  renderAll();
+}
+
+/* ============================================================
+   復帰処理（リロード / スリープ復帰 / タブ再表示）
+   ============================================================ */
+function handleVisibilityChange() {
+  if (document.visibilityState === 'hidden') return;
+  checkDayCrossing();
+  activeSession = DataStore.getActiveSession();
+  if (activeSession && !displayTimerInterval) {
+    startDisplayTimer();
+  }
+  renderAll();
+}
+
+/* ============================================================
+   初期化
+   ============================================================ */
+function init() {
+  seedInitialDataIfNeeded();
+  genres = DataStore.getGenres();
+  tasks = DataStore.getTasks();
+  templateFilterGenreId = DataStore.getTemplateFilterGenreId();
+  checkDayCrossing();
+  activeSession = DataStore.getActiveSession();
+
+  if (!needsPermissionAPI()) {
+    startOrientationListener();
+  }
+
+  renderAll();
+
+  if (activeSession) {
+    startDisplayTimer();
+  }
+
+  setupEventListeners();
+  document.addEventListener('click', ensureAudioContext, { once: true });
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  window.addEventListener('pageshow', handleVisibilityChange);
+}
+
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
